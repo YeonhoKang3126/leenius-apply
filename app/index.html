@@ -320,17 +320,24 @@ function homeView() {
   });
   workBoxes().forEach(function(x) { live.push(x); });
   if (live.length) h += '<h2>진행 중</h2>' + live.join('');
-  if (state.orders.some(function(o) { return o.ap; }) || (state.apJobs || []).length) h += '<h2>자동운전</h2>' + apBox();
+  if (state.orders.some(function(o) { return o.ap; }) || (state.apJobs || []).length || (state.apJkJobs || []).length || state.apPausedInfo) h += '<h2>🤖 자동운전</h2>' + apBox();
   if (respAll) {
     const n = stageCounts(respAll);
     h += '<h2>후보자 현황</h2><div class="list">' + STAGES.filter(function(st) { return st[0] !== 'off'; }).map(function(st) {
       return '<button class="row" style="min-height:48px;display:flex;align-items:center" data-cand="' + st[0] + '">' + st[1] + '<span style="margin-left:auto"><b>' + (n[st[0]] || 0) + '</b>명 ›</span></button>';
     }).join('') + '</div>';
   }
-  h += '<h2>오더 ' + state.orders.length + '건</h2><div class="list">' + (state.orders.map(function(o) {
-    return '<button class="row" data-open="' + esc(o.id) + '"><div class="t">' + esc(o.title) + '</div><div class="s">' + esc(stateLine(o)) + (o.must ? ' · 필수 <b>' + o.must + '</b>' : '') + '</div></button>';
-  }).join('') || '<div class="empty">열려 있는 오더가 없습니다.</div>') + '</div>' + foot();
+  const tot = state.orders.reduce(function(t, o) { const c = o.cnt || { sr: {}, jk: {} }; ['sr', 'jk'].forEach(function(k) { t.must += (c[k] || {}).must || 0; t.sent += (c[k] || {}).sent || 0; t.acc += (c[k] || {}).acc || 0; }); t.pool += (o.collected || 0) + (o.jk ? o.jk.collected || 0 : 0); t.wait += (o.mustLeft || 0) + (o.mustLeftJk || 0); return t; }, { pool: 0, must: 0, sent: 0, acc: 0, wait: 0 });
+  h += '<h2>📊 오더 현황 ' + state.orders.length + '건</h2><div class="box" style="margin-bottom:8px"><div class="s">인재풀 <b>' + num(tot.pool) + '</b> · 필수 <b>' + num(tot.must) + '</b> · 제안 <b>' + num(tot.sent) + '</b> · 수락 <b>' + num(tot.acc) + '</b>' + (tot.wait ? ' · 제안 대기 <b>' + num(tot.wait) + '</b>' : '') + '</div></div>' +
+    '<div class="tabs"><button data-osort="" class="' + (oSort ? '' : 'on') + '">최근 등록</button><button data-osort="wait" class="' + (oSort === 'wait' ? 'on' : '') + '">제안 대기 많은</button><button data-osort="must" class="' + (oSort === 'must' ? 'on' : '') + '">필수 적은</button></div>' +
+    '<div class="list">' + (sortOrders(state.orders).map(orderRow).join('') || '<div class="empty">열려 있는 오더가 없습니다.</div>') + '</div>' + foot();
   $('main').innerHTML = h;
+}
+let oSort = '';
+function sortOrders(list) {
+  const must = function(o) { const c = o.cnt || { sr: {}, jk: {} }; return ((c.sr || {}).must || 0) + ((c.jk || {}).must || 0); };
+  const wait = function(o) { return (o.mustLeft || 0) + (o.mustLeftJk || 0); };
+  return list.slice().sort(function(a, b) { return oSort === 'wait' ? wait(b) - wait(a) : oSort === 'must' ? must(a) - must(b) : (+b.id || 0) - (+a.id || 0); });
 }
 function foot() { return '<button class="btn sec" id="out" style="margin-top:24px">로그아웃</button>'; }
 
@@ -438,7 +445,7 @@ function offerBox(o, list) {
 // ── 후보자 진행 단계 (읽기만 — 단계 바꾸기는 문자가 함께 나가 팝업 후보자 현황에서) ──
 const STAGES = [['new', '신규 회신'], ['rev', '작업 중'], ['pm', 'PM 검토'], ['rec', '고객사 추천'], ['wait', '회신 대기'], ['off', '드랍·마감']];
 let resp = {}, respAll = null, respAllAt = 0;
-const RESP_COLS = 'residx,candidate_name,stage,doc_result,interview,final_pass_at,responded_at,seen_at,created_at,pm_reply,intent:answers->>intent';
+const RESP_COLS = 'id,residx,candidate_name,stage,doc_result,interview,final_pass_at,responded_at,seen_at,created_at,pm_reply,intent:answers->>intent';
 async function loadResp(id) {
   try { resp[id] = await rest('sf_responses?select=' + RESP_COLS + '&order_id=eq.' + encodeURIComponent(id) + '&order=created_at.desc'); } catch (e) { resp[id] = null; }
   render();
@@ -508,7 +515,8 @@ function candCard(p) {
     '<div class="s">' + esc(stName) + (p.at ? ' · ' + esc(String(p.at).slice(0, 10)) : '') + p.tags.map(function(x) { return ' <span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' +
     (tel.length >= 9 ? '<div class="two"><a class="btn" style="text-align:center;text-decoration:none;color:var(--on);font-size:16px;padding:13px 10px" href="tel:' + esc(tel) + '">📞 ' + esc(telFmt(p.phone)) + '</a>' +
       '<button class="btn sec" style="flex:0 0 88px" data-copy="' + esc(telFmt(p.phone)) + '">복사</button></div>' : '<div class="s">전화번호 없음</div>') +
-    (p.email ? '<a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a>' : '') + '</div>';
+    (p.email ? '<a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a>' : '') +
+    (p.r && p.r.id && p.r.responded_at !== undefined ? '<button class="btn sec" style="min-height:40px" data-pid="' + esc(p.r.id) + '">자세히 보기 ›</button>' : '') + '</div>';
 }
 function candList() {
   if (respAll === null && !accAll) return '<div class="box"><div class="s">불러오지 못했습니다. [새로고침]을 눌러 주세요.</div></div>';
@@ -566,7 +574,7 @@ function stageBox(o) {
     const g = people.filter(function(r) { return stageOf(r) === st[0]; });
     if (!g.length) return '';
     return '<details class="c"' + (st[0] === 'off' || st[0] === 'wait' ? '' : ' open') + '><summary class="t">' + st[1] + ' ' + g.length + '명</summary>' + g.map(function(r) {
-      return '<div class="s">' + esc(r.candidate_name || r.residx) + (isJkId(r) ? ' <span class="tag">잡코리아</span>' : '') + respTags(r).map(function(x) { return ' <span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>';
+      return '<button class="row" style="min-height:44px;padding:8px 0" data-pid="' + esc(r.id) + '"><div class="s">' + esc(r.candidate_name || r.residx) + (isJkId(r) ? ' <span class="tag">잡코리아</span>' : '') + respTags(r).map(function(x) { return ' <span class="tag">' + esc(x) + '</span>'; }).join('') + ' ›</div></button>';
     }).join('') + '</details>';
   }).join('') + '<div class="s" style="margin-top:8px">단계 변경(고객사 추천·서류 결과 등)은 안내 문자가 함께 나가 PC 팝업 후보자 현황에서 합니다.</div></div>';
 }
@@ -608,20 +616,169 @@ function workBoxes() {
   }).join('') + (w.jkQueue ? '<div class="s">잡코리아 대기 ' + num(w.jkQueue) + '건</div>' : '') + '<div class="s">앞 작업이 끝나면 차례로 보냅니다.</div></div>');
   return out;
 }
-function apBox() {
-  const jobs = state.apJobs || [];
-  let h = '<div class="box"><div class="s">' + (state.apPaused ? '일시정지됨' : '돌아가는 중') + (state.apQueue && state.apQueue.length ? ' · 대기 ' + state.apQueue.length + '건' : '') + '</div>';
-  h += jobs.map(function(j) {
-    const last = (j.log || [])[0];
-    return '<div class="c"><div class="t">' + esc(j.title) + '</div><div class="s">' + esc(AP_LABEL[j.stage] || j.stage) + (j.wait ? ' · ' + esc(j.wait) : '') +
-      (j.pool ? ' · 명단 ' + num(j.pool) + '명' : '') + (j.evaluated ? ' · 1차 ' + num(j.evaluated) + '명' : '') + (j.detailDone ? ' · 정밀 ' + num(j.detailDone) + '명' : '') + '</div>' +
-      (last && last.m ? '<div class="mono">' + esc(last.m) + '</div>' : '') + (j.endReason ? '<div class="s">' + esc(j.endReason) + '</div>' : '') + '</div>';
-  }).join('');
-  return h + (state.apPaused ? btn('자동운전 재개', 'apresume', '') : btn('자동운전 일시정지', 'apstop', '', 'sec')) + '</div>';
+// ── 자동운전 관제 (2026-11-30) — 사람인·잡코리아 작업 · 대기열 순서 · 일시 중지/재개/종료 (PC 'apcmd') ──
+const AP_STAGE = { plan: '전략 만드는 중', grace: '시작 대기', collect: '수집 대기', collecting: '전체 수집 중', eval: '평가 대기', evaluating: '명단 평가 중',
+  new_strategy: '새 전략 만드는 중', criteria_reapply: '기준 다시 적용해 평가', proposal_wait: '제안 대기', done: '완료', hold: '일시 중지', error: '오류로 멈춤' };
+const AP_ACTIVE = ['plan', 'grace', 'collect', 'collecting', 'eval', 'evaluating', 'new_strategy', 'criteria_reapply'];
+function apView(j) {
+  const active = AP_ACTIVE.indexOf(j.stage) >= 0;
+  let label = AP_STAGE[j.stage] || j.stage || '';
+  if (j.stage === 'new_strategy') label += ' (' + Math.max(1, j.restrats || j.retries || 0) + '/3)';
+  if (j.stage === 'hold' && j.heldFrom) label += ' — ' + (AP_STAGE[j.heldFrom] || j.heldFrom) + '에서 멈춤';
+  let tone = active ? 'run' : 'idle';
+  if (j.stage === 'done') { if (j.endKind === 'proposal_wait') { label = '제안 대기'; tone = 'wait'; } else if (j.endKind === 'stopped') label = '종료함'; else { label = '완료'; tone = 'ok'; } }
+  if (j.stage === 'hold') tone = 'hold';
+  if (j.stage === 'error') tone = 'err';
+  const key = (j.site === 'jk' ? 'jk:' : '') + j.orderId;
+  const btns = active ? [['hold', '⏸ 일시 중지', 'sec'], ['stop', '⏹ 종료', 'sec']] : j.stage === 'hold' ? [['resume', '▶ 재개', ''], ['stop', '⏹ 종료', 'sec']] : [];
+  return { label: label, tone: tone, active: active, key: key, btns: btns };
 }
-const AP_LABEL = { plan: '전략 만드는 중', grace: '시작 대기', collect: '수집 대기', collecting: '전체 수집 중', eval: '평가 대기', evaluating: '명단 평가 중', done: '완료', hold: '보류', error: '오류로 멈춤' };
+function apJobCard(j, pos) {
+  const v = apView(j);
+  const color = { run: 'var(--blue)', hold: '#a07a1f', wait: 'var(--copper)', err: 'var(--error)', ok: 'var(--ok)' }[v.tone] || 'var(--sub)';
+  const last = (j.log || []).slice(-1)[0];
+  const notes = [];
+  if (j.target) notes.push('목표 필수 ' + j.target + '명' + (j.mustNow != null ? ' · 지금 ' + j.mustNow + '명' : ''));
+  if (j.boost > 0) notes.push('📉 수락률 낮음 → 필수 +' + j.boost + '명 추가 발굴');
+  if (j.lastFix) notes.push('🔁 연속 필수 없음 → ' + (j.lastFix === 'criteria' ? '기준 재설정 재평가' : '새 전략') + (j.lastFixWhy ? ' — ' + j.lastFixWhy : ''));
+  else if (j.restrats > 0 && j.stage !== 'new_strategy') notes.push('🔁 자동 새 전략 ' + j.restrats + '번 씀');
+  if (j.stage === 'done' && j.endReason && j.endKind !== 'stopped') notes.push(j.endReason);
+  return '<div class="c" style="border-left:3px solid ' + color + ';padding-left:10px">' +
+    '<div class="t"><span class="tag">' + siteWord(j.site) + '</span>' + esc(j.title || orderTitle(j.orderId)) + '</div>' +
+    '<div class="s" style="color:' + color + ';font-weight:600">' + esc(v.label) + (pos ? ' · 순서 ' + pos + '번째' : '') + '</div>' +
+    (v.active ? '<div class="s">수집 ' + num(j.pool) + '명 · 1차 ' + num(j.evaluated) + '명 · 정밀 ' + num(j.detailDone) + '명</div>' : '') +
+    notes.map(function(t) { return '<div class="s">' + esc(t) + '</div>'; }).join('') +
+    (j.wait && v.active ? '<div class="s">⏳ ' + esc(j.wait) + '</div>' : '') +
+    (last && last.m && v.active ? '<div class="mono">' + esc(last.m) + '</div>' : '') +
+    (v.btns.length ? '<div class="two">' + v.btns.map(function(b) {
+      return '<button class="btn ' + b[2] + '" style="min-height:42px" data-apc="' + b[0] + '" data-apo="' + esc(v.key) + '"' + (sending || !online() ? ' disabled' : '') + '>' + b[1] + '</button>';
+    }).join('') + '</div>' : '') + '</div>';
+}
+function apBox() {
+  const jobs = (state.apJobs || []).map(function(j) { return Object.assign({ site: '' }, j); }).concat((state.apJkJobs || []).map(function(j) { return Object.assign({}, j, { site: 'jk' }); }));
+  const q = state.apQueue || [];
+  const run = jobs.filter(function(j) { return AP_ACTIVE.indexOf(j.stage) >= 0; })
+    .sort(function(a, b) { const ia = a.site === 'jk' ? 999 : q.indexOf(a.orderId), ib = b.site === 'jk' ? 999 : q.indexOf(b.orderId); return (ia < 0 ? 998 : ia) - (ib < 0 ? 998 : ib); });
+  const held = jobs.filter(function(j) { return j.stage === 'hold'; });
+  const recent = jobs.filter(function(j) { return j.stage === 'done' || j.stage === 'error'; }).sort(function(a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+  const paused = state.apPausedInfo || state.apPaused;
+  let h = '<div class="box"><div class="s">' + (paused ? '⏸ 전체 일시정지' + (paused.why ? ' — ' + esc(paused.why) : '') : '돌아가는 중') + ' · 진행 ' + run.length + ' · 일시 중지 ' + held.length + '</div>' +
+    (paused ? btn('▶ 자동운전 전체 재개', 'apresume', '') : (run.length ? btn('⏸ 자동운전 전체 일시정지', 'apstop', '', 'sec') : '')) + '</div>';
+  let srPos = 0;
+  if (run.length) h += '<div class="box">' + run.map(function(j) { return apJobCard(j, j.site === 'jk' ? 0 : ++srPos); }).join('') + '</div>';
+  if (held.length) h += '<h2>일시 중지한 오더</h2><div class="box">' + held.map(function(j) { return apJobCard(j); }).join('') + '</div>';
+  if (recent.length) h += '<h2>최근 끝난 작업 (24시간)</h2><div class="box">' + recent.slice(0, 8).map(function(j) { return apJobCard(j); }).join('') + '</div>';
+  return h;
+}
+
+// ── 오더 현황 (2026-11-30) — 사이트별 인재풀·필수·제안·수락 + 제안 대기 (맥북 오더 현황과 같은 숫자) ──
+function orderRow(o) {
+  const c = o.cnt || { sr: {}, jk: {} };
+  const jp = o.jk ? o.jk.collected || 0 : 0;
+  const wait = (o.mustLeft || 0) + (o.mustLeftJk || 0);
+  const cell = function(v) { return v ? '<b style="color:var(--ink)">' + num(v) + '</b>' : '<span style="opacity:.45">0</span>'; };
+  const line = function(nm, pool, x) { return '<tr><td style="color:var(--sub)">' + nm + '</td><td>' + cell(pool) + '</td><td>' + cell(x.must) + '</td><td>' + cell(x.sent) + '</td><td>' + cell(x.acc) + '</td></tr>'; };
+  return '<button class="row" data-open="' + esc(o.id) + '"><div class="t">' + esc(o.title) + '</div>' +
+    '<div class="s">' + esc(stateLine(o)) + (wait ? ' · <b>제안 대기 ' + wait + '명</b>' : '') + '</div>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px;text-align:right"><tr style="color:var(--sub)"><td></td><td>인재풀</td><td>필수</td><td>제안</td><td>수락</td></tr>' +
+    line('사람인', o.collected || 0, c.sr || {}) + line('잡코리아', jp, c.jk || {}) + '</table></button>';
+}
+
+// ── 후보자 상세 (2026-11-30) — 후보자 현황 카드 내용 그대로: 응답·사전 인터뷰·연락처·진행 단계·안내 문자·면접·메모·이력서 검토 ──
+const XL = {
+  call: { ok: '업무 시간 통화 괜찮음', lunch: '점심시간에만 통화', after: '퇴근 후 통화', no_call: '통화 어려움 (문자·메신저)' },
+  after: { '18': '18~19시', '19': '19~20시', '20': '20~21시', '21': '21시 이후' },
+  fast: { sms: '문자', kakao: '카카오톡', email: '이메일', call: '전화' },
+  status: { employed: '재직 중', ending: '계약 만료 예정', left: '퇴사' },
+  reason: { growth: '커리어 성장', pay: '연봉·처우', role: '업무 범위·직무', people: '조직·리더십·팀 관계', company: '회사 상황', contract: '계약 만료', commute: '통근·근무지', balance: '근무 시간·워라밸', other: '기타' },
+  raise: { '5': '5% 내외', '10': '10% 내외', '15': '15% 내외', '20': '20% 이상', flat: '동결·소폭도 괜찮음', policy: '회사 기준에 맞춤' },
+  commute: { transit: '대중교통', car: '자가용 (주차 필요)', both: '대중교통·자가용 모두 가능' },
+  other: { none: '없음', doc: '서류 진행 중', interview: '면접 진행 중', offer: '합격 (처우 협의 중 포함)' },
+  stage: { active: '적극적으로 이직 준비 중', open: '좋은 자리면 옮길 생각', this: '이번 포지션이라 관심', unsure: '아직 고민 중' },
+  decide: { pay: '연봉·처우', growth: '직무·성장', stable: '회사 안정성·규모', place: '근무지·근무 형태', culture: '조직 분위기·리더십', wlb: '워라밸' },
+  go: { now: '바로 입사 결정', check: '처우·조건 확인 후 입사', compare: '현 직장과 비교해 고민', unsure: '아직 모르겠음' },
+  counter: { leave: '붙잡아도 이직', think: '조건 보고 고민', stay: '남을 수도 있음' },
+  grade: { high: '🟢 높음', mid: '🟡 보통', low: '🔴 낮음' }
+};
+function extraRows(x) {
+  if (!x || !x.call) return [];
+  const won = function(v) { return (+v || 0).toLocaleString('ko-KR') + '만원'; };
+  const total = (+x.base || 0) + (+x.fixed || 0) + (+x.bonus || 0) + (+x.allow || 0);
+  return [
+    ['연락', (XL.call[x.call] || '') + (x.after ? ' (' + XL.after[x.after] + ')' : '') + ' · 빠른 회신: ' + (XL.fast[x.fast] || '-')],
+    ['상황', (XL.status[x.status] || '') + (x.left_when ? ' (' + x.left_when + ')' : '') + (x.gap ? ' · 그 뒤: ' + x.gap : '')],
+    ['🔒 이직 사유', (x.reason || []).map(function(r) { return XL.reason[r] || r; }).join(', ') + (x.reason_text ? ' — "' + x.reason_text + '"' : '')],
+    ['연봉 상세', '기본 ' + won(x.base) + (x.fixed ? ' + 고정 상여 ' + won(x.fixed) : '') + (x.bonus ? ' + 성과급 ' + won(x.bonus) : '') + (x.allow ? ' + 수당 ' + won(x.allow) : '') + ' = ' + won(total) + ' · 희망 인상 ' + (XL.raise[x.raise] || '-')],
+    ['통근', XL.commute[x.commute] || ''],
+    ['🔒 다른 전형', x.other ? (XL.other[x.other] || x.other) + (x.other_text ? ' — ' + x.other_text : '') : ''],
+    ['🔒 이직 준비', x.stage ? (XL.stage[x.stage] || x.stage) + ((x.decide || []).length ? ' · 결정 기준: ' + x.decide.map(function(d) { return XL.decide[d] || d; }).join(', ') : '') : ''],
+    ['🔒 최소 연봉', x.floor ? (x.floor === 'none' ? '정해 둔 선 없음' : won(x.floor)) : ''],
+    ['🔒 최종 합격하면', x.go ? (XL.go[x.go] || x.go) + (x.counter ? ' · 카운터 오퍼: ' + (XL.counter[x.counter] || x.counter) : '') : ''],
+    ['미리 알 조건', x.limits === 'yes' ? (x.limit_text || '있음') : ''],
+    ['생년월일', x.birth || ''],
+    ['🔒 입사 가능성', x.grade ? XL.grade[x.grade] : '']
+  ].filter(function(r) { return r[1]; });
+}
+const NOTICE_LABEL = { n1: '① 검토 시작', n2: '② 추천 진행', n3: '③ 진행 중 안내', pass: '서류 통과', fail: '함께 못함', ivfail: '면접 탈락 안내', closed: '마감 안내', reopen: '재개 안내',
+  iv: '면접 확정', iv1: '면접 전날', iv0: '면접 당일', xq: '사전 인터뷰 안내', xq2: '사전 인터뷰 재안내', acc: '수락 안내 문자', acm: '메일 확인 문자' };
+let pDetail = {};
+async function loadPerson(id) {
+  try { const r = await rest('sf_responses?select=*&id=eq.' + encodeURIComponent(id)); pDetail[id] = (r && r[0]) || null; } catch (e) { pDetail[id] = null; }
+  render();
+}
+function kv(k, v) { return v ? '<div class="s" style="display:flex;gap:10px"><span style="flex:0 0 92px;color:var(--sub)">' + esc(k) + '</span><span style="color:var(--ink);flex:1">' + v + '</span></div>' : ''; }
+function personView(id) {
+  const r = pDetail[id];
+  if (r === undefined) { $('main').innerHTML = '<div class="box"><div class="s"><span class="spin"></span>불러오는 중…</div></div>'; return; }
+  if (!r) { $('main').innerHTML = '<div class="box"><div class="s">기록을 찾지 못했습니다.</div></div>'; return; }
+  const a = r.answers || {}, x = a.extra || null, n = r.notices || {}, iv = r.interview || null, pf = r.pf_review || null;
+  const st = (STAGES.find(function(s) { return s[0] === stageOf(Object.assign({ intent: a.intent }, r)); }) || [, ''])[1];
+  const tel = digits(r.candidate_phone);
+  const d = function(t) { return t ? esc(String(new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))) : ''; };
+  let h = '<div class="box"><div class="t" style="font-size:18px">' + esc(r.candidate_name || '') + (isJkId(r) ? ' <span class="tag">잡코리아</span>' : '') + '</div>' +
+    '<div class="s">' + esc(r.position_title || '') + '</div>' +
+    '<div class="s">' + esc(st) + respTags(Object.assign({ intent: a.intent }, r)).map(function(t) { return ' <span class="tag">' + esc(t) + '</span>'; }).join('') +
+      (iv && iv.result === 'withdraw' ? ' <span class="tag">🚪 중도 이탈</span>' : '') + '</div>' +
+    (tel.length >= 9 ? '<div class="two"><a class="btn" style="text-align:center;text-decoration:none;color:var(--on);padding:13px 10px" href="tel:' + esc(tel) + '">📞 ' + esc(telFmt(r.candidate_phone)) + '</a><a class="btn sec" style="flex:0 0 88px;text-align:center;text-decoration:none;padding:13px 10px" href="sms:' + esc(tel) + '">문자</a></div>' : '') +
+    (r.candidate_email ? '<a href="mailto:' + esc(r.candidate_email) + '" style="display:inline-block;margin-top:8px">' + esc(r.candidate_email) + '</a>' : '') + '</div>';
+  h += '<h2>응답</h2><div class="box">' +
+    kv('지원 의사', esc({ apply: '지원', decline: '이번엔 지원 안 함', call: '통화 원함' }[a.intent] || a.intent || '응답 없음')) +
+    kv('응답 시각', d(r.responded_at)) +
+    kv('이력서', esc(a.resume === 'saramin' ? (isJkId(r) ? '잡코리아' : '사람인') + ' 이력서로 작성 동의' : a.resume === 'own' ? '본인 이력서를 따로 보냄' : '') + (a.co_names ? '<br>🙈 회사명: ' + esc(a.co_names) : '')) +
+    kv('입사 가능', esc(a.when || a.start || '')) + kv('메모', esc(a.memo || '')) +
+    kv('서류', (r.files || []).map(function(f) { return esc(f.doc || f.name); }).join(', ')) + '</div>';
+  const xr = extraRows(x);
+  h += '<h2>사전 인터뷰</h2><div class="box">' + (xr.length ? xr.map(function(p) { return kv(p[0], esc(p[1])); }).join('') + '<div class="s" style="margin-top:6px">🔒는 고객사에 그대로 보내지 않는 내용입니다.</div>'
+    : '<div class="s">' + (a.intent === 'apply' ? '미작성 — 지원 미완료 (추천 보류)' : '없음') + '</div>') + '</div>';
+  h += '<h2>진행</h2><div class="box">' +
+    kv('표준이력서', r.cv_done_at ? '작성함 · ' + d(r.cv_done_at) : '아직') +
+    kv('PM 추천서', r.pm_sent_at ? d(r.pm_sent_at) : '') +
+    kv('PM 회신', r.pm_reply ? esc(({ pass: '통과', fail: '탈락', hold: '보류', pending: '검토 중', go: '추천 가능' }[r.pm_reply] || r.pm_reply) + (r.pm_reply_memo ? ' — ' + r.pm_reply_memo : '')) : '') +
+    kv('고객사 추천', r.stage === 'recommended' && r.stage_at ? d(r.stage_at) : '') +
+    kv('서류 결과', r.doc_result ? esc(r.doc_result === 'pass' ? '통과' : '함께 못함') + ' · ' + d(r.doc_result_at) : '') +
+    kv('면접', iv && iv.at ? esc(iv.round || '면접') + ' · ' + d(iv.at) + (iv.place ? ' · ' + esc(iv.place) : '') : '') +
+    kv('결과', iv && iv.result ? esc(iv.result === 'fail' ? '면접 탈락' : iv.result === 'withdraw' ? '중도 이탈' + (iv.why ? ' — ' + iv.why : '') : iv.result) : '') +
+    kv('최종 합격', r.final_pass_at ? '🏅 ' + d(r.final_pass_at) : '') +
+    kv('다시 진행', n.revive ? esc(n.revive.via + (n.revive.memo ? ' · ' + n.revive.memo : '')) + ' · ' + d(n.revive.at) : '') + '</div>';
+  const nk = Object.keys(NOTICE_LABEL).filter(function(k) { return n[k]; });
+  if (nk.length) h += '<h2>안내 문자</h2><div class="box">' + nk.map(function(k) {
+    const it = n[k];
+    return kv(NOTICE_LABEL[k], it.s ? '✓ ' + d(it.s) : it.x ? '취소' + (it.why ? ' (' + esc(it.why) + ')' : '') : it.e ? '실패 — ' + esc(it.e) : '⏱ ' + d(it.q) + ' 예약');
+  }).join('') + '</div>';
+  if (pf) h += '<h2>🔎 이력서 검토 (' + esc(pf.site || '플랫폼') + ')</h2><div class="box">' + (pf.summary ? '<div class="s" style="color:var(--ink)">' + esc(pf.summary) + '</div>' : '') +
+    kv('자기소개서', esc((pf.intro && pf.intro.has ? '작성함' : '없음') + (pf.intro && pf.intro.note ? ' — ' + pf.intro.note : ''))) +
+    kv('다른 전형용', esc((pf.intro_reuse && pf.intro_reuse.level) || '')) +
+    kv('회사명 비공개', esc(pf.company_hidden && pf.company_hidden.has ? '있음 ' + (pf.company_hidden.items || []).join(', ') : '없음')) +
+    kv('애매한 부분', esc((pf.convert_issues || []).join(' / '))) +
+    kv('확인할 것', esc((pf.ask || []).map(function(q, i) { return (i + 1) + '. ' + q; }).join('\n')).replace(/\n/g, '<br>')) +
+    (pf.mail && pf.mail.body ? '<details style="margin-top:8px"><summary class="s">확인 메일 초안 보기</summary><div class="mono" style="white-space:pre-wrap">' + esc((pf.mail.subject || '') + '\n\n' + pf.mail.body) + '</div><button class="btn sec" data-copy="' + esc(pf.mail.body) + '">초안 복사</button></details>' : '') + '</div>';
+  if ((r.hh_memo || '').trim()) h += '<h2>🗒️ 내 메모</h2><div class="box"><div class="s" style="white-space:pre-wrap;color:var(--ink)">' + esc(r.hh_memo) + '</div></div>';
+  h += '<div class="s" style="margin-top:14px">단계 변경(추천·서류 결과·드랍 등)은 안내 문자가 함께 나가 PC·맥북 팝업 후보자 현황에서 합니다.</div>';
+  $('main').innerHTML = h;
+}
 
 function render() {
+  if (session && /^#p:/.test(view || '')) { const pid = view.slice(3); $('back').hidden = false; $('title').textContent = '후보자 상세'; $('reload').hidden = false; personView(pid); return; }
   const cv = view === '#cand' && session;
   const o = view && state && !cv ? state.orders.find(function(x) { return x.id === view; }) : null;
   if (view && !o && !cv) view = null;
@@ -647,6 +804,16 @@ document.addEventListener('click', function(ev) {
   if (b.dataset.open) { view = b.dataset.open; siteTab = ''; mustTab = 'all'; scrollTo(0, 0); render(); loadMust(view); loadResp(view); return; }
   if (b.dataset.cand !== undefined) { view = '#cand'; candSt = b.dataset.cand; candQ = ''; scrollTo(0, 0); $('main').innerHTML = ''; render(); loadCand(); return; }
   if (b.dataset.cst !== undefined) { candSt = b.dataset.cst; candView(); return; }
+  if (b.dataset.pid) { prevView = view; view = '#p:' + b.dataset.pid; scrollTo(0, 0); delete pDetail[b.dataset.pid]; render(); loadPerson(b.dataset.pid); return; }
+  if (b.dataset.osort !== undefined) { oSort = b.dataset.osort; render(); return; }
+  if (b.dataset.apc) {
+    const c = b.dataset.apc, o = b.dataset.apo;
+    const nm = orderTitle(o) || '이 오더';
+    if (c === 'stop' && !confirm(nm + ' 자동운전을 종료할까요?\n수집·명단 평가를 멈추고 끝냅니다. 찾은 필수 추천과 판정은 그대로 남습니다.')) return;
+    if (c === 'hold' && !confirm(nm + ' 자동운전을 일시 중지할까요? (나중에 멈춘 단계부터 재개)')) return;
+    send('apcmd', o, { cmd: c });
+    return;
+  }
   if (b.dataset.copy) {
     const t = b.dataset.copy;
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function() { toast('복사했습니다: ' + t); }, function() { prompt('복사해 주세요', t); });
@@ -702,8 +869,9 @@ document.addEventListener('input', function(ev) {
   candQ = ev.target.value;
   $('candList').innerHTML = candList();
 });
-$('back').onclick = function() { view = null; scrollTo(0, 0); render(); };
-$('reload').onclick = function() { load(); respAllAt = 0; loadRespAll(); if (view === '#cand') loadCand(true); else if (view) { loadMust(view); loadResp(view); } };
+let prevView = null;
+$('back').onclick = function() { view = /^#p:/.test(view || '') ? prevView : null; prevView = null; scrollTo(0, 0); render(); if (view === '#cand') { const q = $('candQ'); if (q) q.value = candQ; } };
+$('reload').onclick = function() { if (/^#p:/.test(view || '')) { loadPerson(view.slice(3)); return; } load(); respAllAt = 0; loadRespAll(); if (view === '#cand') loadCand(true); else if (view) { loadMust(view); loadResp(view); } };
 document.addEventListener('visibilitychange', function() { if (!document.hidden) load(); });
 // PC는 진행 중일 때 2분마다 올림 → 수집 중 20초, 아니면 30초마다 읽음. '○초 전'은 1초마다 갱신
 let lastLoad = 0;
