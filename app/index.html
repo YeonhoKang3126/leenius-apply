@@ -626,7 +626,7 @@ function apView(j) {
   if (j.stage === 'new_strategy') label += ' (' + Math.max(1, j.restrats || j.retries || 0) + '/3)';
   if (j.stage === 'hold' && j.heldFrom) label += ' — ' + (AP_STAGE[j.heldFrom] || j.heldFrom) + '에서 멈춤';
   let tone = active ? 'run' : 'idle';
-  if (j.stage === 'done') { if (j.endKind === 'proposal_wait') { label = '제안 대기'; tone = 'wait'; } else if (j.endKind === 'stopped') label = '종료함'; else { label = '완료'; tone = 'ok'; } }
+  if (j.stage === 'done') { if (j.endKind === 'proposal_wait') { label = '제안 대기'; tone = 'wait'; } else if (j.endKind === 'stopped') label = '종료함'; else if (j.endKind === 'closed') label = '마감됨'; else { label = '완료'; tone = 'ok'; } }
   if (j.stage === 'hold') tone = 'hold';
   if (j.stage === 'error') tone = 'err';
   const key = (j.site === 'jk' ? 'jk:' : '') + j.orderId;
