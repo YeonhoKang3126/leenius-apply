@@ -769,9 +769,9 @@ function personView(id) {
   }).join('') + '</div>';
   if (pf) h += '<h2>🔎 이력서 검토 (' + esc(pf.site || '플랫폼') + ')</h2><div class="box">' + (pf.summary ? '<div class="s" style="color:var(--ink)">' + esc(pf.summary) + '</div>' : '') +
     kv('자기소개서', esc((pf.intro && pf.intro.has ? '작성함' : '없음') + (pf.intro && pf.intro.note ? ' — ' + pf.intro.note : ''))) +
-    kv('다른 전형용', esc((pf.intro_reuse && pf.intro_reuse.level) || '')) +
+    kv('다른 전형용 내용', esc((pf.intro_reuse && pf.intro_reuse.level) || '')) +
     kv('회사명 비공개', esc(pf.company_hidden && pf.company_hidden.has ? '있음 ' + (pf.company_hidden.items || []).join(', ') : '없음')) +
-    kv('애매한 부분', esc((pf.convert_issues || []).join(' / '))) +
+    kv('총 경력 불일치', esc((pf.convert_issues || []).join(' / '))) +
     kv('확인할 것', esc((pf.ask || []).map(function(q, i) { return (i + 1) + '. ' + q; }).join('\n')).replace(/\n/g, '<br>')) +
     (pf.mail && pf.mail.body ? '<details style="margin-top:8px"><summary class="s">확인 메일 초안 보기</summary><div class="mono" style="white-space:pre-wrap">' + esc((pf.mail.subject || '') + '\n\n' + pf.mail.body) + '</div><button class="btn sec" data-copy="' + esc(pf.mail.body) + '">초안 복사</button></details>' : '') + '</div>';
   if ((r.hh_memo || '').trim()) h += '<h2>🗒️ 내 메모</h2><div class="box"><div class="s" style="white-space:pre-wrap;color:var(--ink)">' + esc(r.hh_memo) + '</div></div>';
