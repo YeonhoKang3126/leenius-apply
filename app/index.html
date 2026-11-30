@@ -772,6 +772,7 @@ function personView(id) {
     kv('다른 전형용 내용', esc((pf.intro_reuse && pf.intro_reuse.level) || '')) +
     kv('회사명 비공개', esc(pf.company_hidden && pf.company_hidden.has ? '있음 ' + (pf.company_hidden.items || []).join(', ') : '없음')) +
     kv('총 경력 불일치', esc((pf.convert_issues || []).join(' / '))) +
+    (pf.intro_fit ? kv('자소서 직무 연관성', esc((pf.intro_fit.level || '') + (pf.intro_fit.note ? ' — ' + pf.intro_fit.note : ''))) : '') +
     kv('확인할 것', esc((pf.ask || []).map(function(q, i) { return (i + 1) + '. ' + q; }).join('\n')).replace(/\n/g, '<br>')) +
     (pf.mail && pf.mail.body ? '<details style="margin-top:8px"><summary class="s">확인 메일 초안 보기</summary><div class="mono" style="white-space:pre-wrap">' + esc((pf.mail.subject || '') + '\n\n' + pf.mail.body) + '</div><button class="btn sec" data-copy="' + esc(pf.mail.body) + '">초안 복사</button></details>' : '') + '</div>';
   if ((r.hh_memo || '').trim()) h += '<h2>🗒️ 내 메모</h2><div class="box"><div class="s" style="white-space:pre-wrap;color:var(--ink)">' + esc(r.hh_memo) + '</div></div>';
